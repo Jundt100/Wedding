@@ -1614,14 +1614,15 @@ body[data-mode="uebersicht"] .ivy { display: block; }
     write('b-' + b.id, function () { return db.collection('budget').doc(b.id).update({ actual: next }); });
   }
   function isDone(b) { var st = bState(b); return st === 'paid' || st === 'over'; }
-  function bItem(b) {
+  function bItem(b, asPaid) {
     var st = bState(b), inc = b.type === 'income', p = Number(b.planned) || 0, a = Number(b.actual) || 0, done = isDone(b);
+    var dep = asPaid === true && st === 'part';
     var sub = null;
-    if (st === 'part') sub = (inc ? 'erhalten ' : 'bezahlt ') + plain(a) + ' von ' + plain(p);
+    if (st === 'part') sub = dep ? 'Anzahlung · ' + plain(a) + ' von ' + plain(p) + ' bezahlt, Rest ' + plain(r2(p - a)) + ' offen' : (inc ? 'erhalten ' : 'bezahlt ') + plain(a) + ' von ' + plain(p);
     if (st === 'over') sub = 'Mehrkosten ' + plain(a - p);
     var late = false;
-    if (b.due && !done && !inc) { sub = (sub ? sub + ' · ' : '') + 'fällig bis ' + fmtDate(b.due); late = b.due < todayStr(); }
-    var shown = done ? a : Math.max(0, r2(p - a));
+    if (b.due && !done && !inc && !dep) { sub = (sub ? sub + ' · ' : '') + 'fällig bis ' + fmtDate(b.due); late = b.due < todayStr(); }
+    var shown = done || dep ? a : Math.max(0, r2(p - a));
     return h('div', { class: 'b-item' + (done ? ' done' : ''), onclick: function () { openBudget(b); } },
       h('button', { type: 'button', class: 'check' + (done ? ' on' : ''), 'aria-pressed': String(done),
         'aria-label': (done ? 'Als offen markieren: ' : (inc ? 'Als erhalten markieren: ' : 'Als bezahlt markieren: ')) + b.name,
@@ -1774,7 +1775,9 @@ body[data-mode="uebersicht"] .ivy { display: block; }
     if (bCatSel && !c.cost.some(function (b) { return catOf(b) === bCatSel; })) bCatSel = '';
     var inCat = function (b) { return !bCatSel || catOf(b) === bCatSel; };
     var costs = c.cost.filter(inCat).sort(byOrder), inc = bCatSel ? [] : c.inc.slice().sort(byOrder);
-    var todo = costs.filter(function (b) { return !isDone(b); }), paid = costs.filter(isDone);
+    var todo = costs.filter(function (b) { return !isDone(b); });
+    /* Bezahlt: voll bezahlte Posten und Anzahlungen/Teilzahlungen */
+    var paid = costs.filter(function (b) { return isDone(b) || (Number(b.actual) || 0) > 0; });
     var openSum = r2(todo.reduce(function (t, b) { return t + Math.max(0, (Number(b.planned) || 0) - (Number(b.actual) || 0)); }, 0));
     var paidSum = bSum(paid, 'actual');
     var out = [];
@@ -1783,7 +1786,7 @@ body[data-mode="uebersicht"] .ivy { display: block; }
       h('div', { class: 'sec-head' }, h('h2', { text: bCatSel ? bCatSel + ': offen' : 'Noch zu bezahlen' }), h('span', { class: 'cnt', text: String(todo.length) }), h('span', { class: 'sum' }, moneyEl(openSum))),
       todo.length ? todo.map(bItem) : h('div', { class: 'sec-empty', text: 'Alles bezahlt.' })));
     if (paid.length) {
-      var fold = h('div', { class: 'fold' + (paidOpen ? ' is-open' : '') }, h('div', { class: 'fold-in' }, paid.map(bItem)));
+      var fold = h('div', { class: 'fold' + (paidOpen ? ' is-open' : '') }, h('div', { class: 'fold-in' }, paid.map(function (b) { return bItem(b, true); })));
       var head = h('button', { type: 'button', class: 'sec-head toggle', 'aria-expanded': String(paidOpen), onclick: function () {
         paidOpen = !paidOpen; fold.classList.toggle('is-open', paidOpen); head.setAttribute('aria-expanded', String(paidOpen));
       } }, h('h2', { text: 'Bezahlt' }), h('span', { class: 'cnt', text: String(paid.length) }), h('span', { class: 'sum' }, moneyEl(paidSum)), h('span', { class: 'caret' }, h('span', { class: 'arr' })));
